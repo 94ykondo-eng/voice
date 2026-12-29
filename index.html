@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <title>リアルタイム声変換</title>
-<meta name="claude:search" content="マイクの声をその場で変換して聞けるボイスチェンジャー。細い線でできた球体が声に合わせて波打ち、動かすと声の高さと太さが変わる。プリセット、ロボット声、無線風、エコー、録音があり、調整した声は名前を付けて保存できる。黒地の近未来的な画面。voice changer, pitch and formant shifter.">
+<meta name="claude:search" content="マイクの声をその場で変換して聞けるボイスチェンジャー。細い線でできた球体が声に合わせて波打ち、動かすと声の高さと太さが変わる。プリセット、ロボット声、無線風、エコー、録音があり、調整した声は名前を付けて保存できる。お手本の音声ファイルに高さと響きを自動で合わせる機能もある。黒地の近未来的な画面。voice changer, pitch and formant shifter.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@300;500&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
 <style>
@@ -57,6 +57,7 @@ dialog{width:min(420px,calc(100% - 32px));background:#171b20;color:var(--ink);bo
 dialog h2{font-size:16px;margin:0 0 4px}dialog h3{font-size:13px;color:var(--sub);margin:16px 0 8px}dialog p{font-size:13px;color:var(--sub);margin:8px 0 0}
 dialog .b{flex:1 1 130px;min-height:48px;border:1px solid var(--line);border-radius:24px;display:grid;place-items:center;font-weight:700;cursor:pointer}
 .file input{position:absolute;width:1px;height:1px;opacity:0}.file:focus-within{outline:2px solid var(--hot)}
+#mt section{border-top:1px solid #39434a;margin-top:14px;padding-top:12px}#mt h3{margin:0 0 6px;color:var(--ink);font-size:14px}#mt audio{width:100%;height:44px;margin-top:8px}#mt blockquote{margin:0 0 10px;font-size:16px;color:var(--ink)}#mt .row{gap:10px}#mt p{margin:0 0 8px}#mt p:empty{display:none}#mt .main{background:var(--ink);color:var(--bg);border-color:var(--ink)}#mt b{font:500 22px Oxanium,sans-serif;color:var(--ink)}
 select{width:100%;min-height:48px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:0 12px;font-size:16px}#shut{width:100%;margin-top:16px}
 @media(min-width:860px){#app{max-width:1120px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-content:center;gap:0 24px}#stage{display:flex!important;flex-direction:column;height:min(100vh,760px)}main{align-self:center;gap:14px}#pre,#mine{flex-wrap:wrap;gap:4px 22px}}
 </style>
@@ -66,6 +67,7 @@ select{width:100%;min-height:48px;background:var(--bg);border:1px solid var(--li
 <div id="pre"></div>
 <div id="saved" hidden><div id="mine"></div><div class="row" id="acts"><button id="over" hidden>上書き</button><button id="ren" hidden>名前を変える</button><button id="del" hidden>削除</button><button id="undo" hidden>削除を取り消す</button></div></div>
 <p id="note" role="status"></p>
+<div class="row"><button id="mOpen" style="color:var(--ice)">お手本の声に合わせる</button></div>
 <div id="knobs">
 <label class="s">声の高さ<output id="pitchO"></output><input id="pitch" type="range" min="-12" max="12" step="0.5"></label>
 <label class="s">声の細さ<output id="formO"></output><input id="form" type="range" min="-6" max="6" step="0.25"></label>
@@ -79,6 +81,11 @@ select{width:100%;min-height:48px;background:var(--bg);border:1px solid var(--li
 <h3>マイクなしで試す</h3><div class="row" style="gap:10px"><button id="demo" class="b">サンプル声</button><label class="file b">音声ファイル<input id="file" type="file" accept="audio/*"></label></div>
 <div id="outS" hidden><h3>音の出力先</h3><select id="sink" aria-label="音の出力先"><option value="">既定の出力</option></select><p>PCに仮想オーディオデバイスを入れてここで選ぶと、通話アプリ側でそのデバイスをマイクに指定できます。</p></div>
 <button id="shut" class="b">閉じる</button></dialog>
+<dialog id="mt" aria-labelledby="mT"><h2 id="mT">お手本の声に合わせる</h2><p>声の高さと響きを近づけます。話し方のクセや、かすれまでは似ません。</p>
+<section><h3>お手本の声</h3><p id="rI" role="status">1人だけが話している、BGMのない音声を10秒以上。自分の声か、使う許可のある声を選んでください。</p><label class="file b">音声ファイルを選ぶ<input id="rF" type="file" accept="audio/*"></label><audio id="rA" controls hidden aria-label="お手本の声"></audio></section>
+<section><h3>自分の声</h3><blockquote>青い海を見ながら、友だちとゆっくり歩いて、おいしいお昼ごはんを食べました。</blockquote><p id="oI" role="status">お手本と同じ言葉を話すと、より正確に合います。難しければ上の文を普段の声で読んでください。8秒で止まります。</p><div class="row"><button id="oR" class="b">録音する</button><label class="file b">音声ファイル<input id="oF" type="file" accept="audio/*"></label></div></section>
+<section id="mR" hidden><h3>合わせた結果</h3><p>高さ <b id="mP"></b>　細さ <b id="mF"></b></p><p id="mN"></p><p style="margin:0">変換後の自分の声</p><audio id="oA" controls aria-label="変換後の自分の声"></audio><div class="row" style="margin-top:12px"><button id="mU" class="b main">この設定を使う</button><button id="mS" class="b">名前を付けて保存</button></div></section>
+<button id="mX" class="b" style="width:100%;margin-top:16px">閉じる</button></dialog>
 <script>
 /* 音声処理の本体。AudioWorklet と予備の ScriptProcessor の両方で使うため、外の変数を参照しない */
 function makeDSP(sr){
@@ -129,6 +136,44 @@ function makeDSP(sr){
     now=end;
   }
   return{P,process,info:()=>({lvl,hz:voiced&&env>.012?sr/T:0,delay:(1.5*Tmax+Tmax/Math.pow(2,P.form/12))/sr})};
+}
+/* お手本合わせの分析：声の高さの中央値と、平均的な響き（LPC包絡、対数周波数軸）を取り出す。x は 16kHz */
+function analyzeVoice(x){
+  const sr=16000,N=640,HOP=320,Lo=32,Hi=228,G=[],F=[],K=66,env=new Float64Array(K);
+  let peak=0,n=0;const max=Math.min(x.length,sr*60);
+  const rms=[];for(let s=0;s+N+Hi<max;s+=HOP){let e=0;for(let i=0;i<N;i++)e+=x[s+i]**2;e=Math.sqrt(e/N);rms.push(e)}
+  const sorted=[...rms].sort((a,b)=>a-b);peak=sorted[Math.floor(sorted.length*.95)]||0;
+  if(peak<.002)return null;
+  // 10kHzへ間引き（簡易窓付き補間）
+  const M=400,P=12,y=new Float64Array(M),R=new Float64Array(P+1),a=new Float64Array(P+1),b=new Float64Array(P+1);
+  const lp=new Float32Array(max);{const h=[];let s=0;for(let i=-12;i<=12;i++){const c=2*4600/sr,v=(i?Math.sin(Math.PI*c*i)/(Math.PI*i):c)*(.5+.5*Math.cos(Math.PI*i/13));h.push(v);s+=v}for(let i=12;i<max-12;i++){let v=0;for(let k=0;k<25;k++)v+=h[k]*x[i+k-12];lp[i]=v/s}}
+  for(let q=0;q<rms.length;q++){
+    if(rms[q]<peak*.2)continue;const s=q*HOP;
+    let best=0,ac=[];let e0=1e-9;for(let i=0;i<N;i+=2)e0+=x[s+Hi+i]**2;
+    for(let l=Lo-1;l<=Hi;l++){let c=0,e=1e-9;for(let i=0;i<N;i+=2){const v=x[s+Hi+i-l];c+=x[s+Hi+i]*v;e+=v*v}ac[l]=c/Math.sqrt(e0*e);if(ac[l]>best)best=ac[l]}
+    if(best<.7)continue;let k=0;for(let l=Lo;l<Hi;l++)if(ac[l]>best*.9&&ac[l]>=ac[l-1]&&ac[l]>=ac[l+1]){k=l;break}
+    if(!k)continue;F.push(sr/k);
+    for(let i=0;i<M;i++){const p=s+Hi-M*.3+i*1.6,j=Math.floor(p),f=p-j;y[i]=j>0&&j+1<max?lp[j]*(1-f)+lp[j+1]*f:0}
+    for(let i=M-1;i>0;i--)y[i]=(y[i]-.95*y[i-1])*(.5-.5*Math.cos(2*Math.PI*i/M));y[0]=0;
+    for(let l=0;l<=P;l++){let c=0;for(let i=l;i<M;i++)c+=y[i]*y[i-l];R[l]=c}
+    if(R[0]<1e-9)continue;R[0]*=1.0005;a.fill(0);a[0]=1;let E=R[0];
+    for(let i=1;i<=P;i++){let c=R[i];for(let j=1;j<i;j++)c+=a[j]*R[i-j];const r=-c/E;b.set(a);for(let j=1;j<i;j++)a[j]=b[j]+r*b[i-j];a[i]=r;E*=1-r*r}
+    const v=[];let m=0;for(let k=0;k<K;k++){const w=2*Math.PI*250*Math.pow(2,k*.75/12)/10000;let c=0,d=0;for(let j=0;j<=P;j++){c+=a[j]*Math.cos(w*j);d-=a[j]*Math.sin(w*j)}v[k]=-10*Math.log10(c*c+d*d+1e-9);m+=v[k]}
+    for(let k=0;k<K;k++)env[k]+=v[k]-m/K;n++}
+  if(n<15)return null;F.sort((p,q)=>p-q);
+  return{f0:F[F.length>>1],env:Array.from(env,v=>v/n),sec:n*HOP/sr};
+}
+/* b の響きが a より何半音高いか（-7.5〜+7.5） */
+function formantShift(A,B){
+  const K=A.env.length,prior=Math.max(-3.5,Math.min(3.5,3*Math.log2(B.f0/A.f0))),lam=.012,at=(e,x)=>{const i=Math.min(K-2,Math.max(0,Math.floor(x))),f=x-i;return e[i]*(1-f)+e[i+1]*f};
+  let best=-9,bs=0;const S=[];
+  for(let q=-20;q<=20;q++){const s=q/2;let n=0,p=[],r=[];for(let k=0;k<K;k++)if(k+s>=0&&k+s<=K-1){p.push(at(A.env,k));r.push(at(B.env,k+s));n++}
+    const de=v=>{let sx=0,sy=0,xx=0,xy=0;v.forEach((y,i)=>{sx+=i;sy+=y;xx+=i*i;xy+=i*y});const m=(n*xy-sx*sy)/(n*xx-sx*sx),c=(sy-m*sx)/n;return v.map((y,i)=>y-m*i-c)};
+    p=de(p);r=de(r);let c=0,d=0,e=0;for(let i=0;i<n;i++){c+=p[i]*r[i];d+=p[i]**2;e+=r[i]**2}
+    const v=c/Math.sqrt(d*e)-lam*(s*.75-prior)**2;S.push(v);if(v>best){best=v;bs=q}}
+  best+=lam*(bs*.375-prior)**2;
+  const i=bs+20,u=S[i-1],v=S[i],w=S[i+1],o=u!=null&&w!=null&&u-2*v+w?.5*(u-w)/(u-2*v+w):0;
+  return{semi:(bs+o)/2*.75,score:best};
 }
 {
 const $=i=>document.getElementById(i),DEF={pitch:7,form:3,echo:0,vol:100,robot:false,radio:false,gate:true,mon:true};
@@ -254,6 +299,53 @@ pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);grab={x:e.clientX,y:e.c
 pad.onpointermove=e=>{if(!grab)return;const f=lim(Math.round((grab.f+(e.clientX-grab.x)/(pad.clientWidth*.2)*6)*4)/4,6),p=lim(Math.round((grab.p-(e.clientY-grab.y)/(pad.clientHeight*.15)*12)*2)/2,12);if(f!==S.form||p!==S.pitch){S.form=f;S.pitch=p;apply()}};
 pad.onpointerup=pad.onpointercancel=()=>grab=null;
 $('set').onclick=()=>{$('dlg').showModal();sinks()};$('shut').onclick=()=>$('dlg').close();
+
+// ---- お手本合わせ。音声は端末の中だけで分析し、どこにも送らない ----
+let refV=null,ownV=null,ownRaw=null,fit=null,ownRec=null,refName='';
+const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+async function decode(b,sr){const a=await new OC(1,1,sr).decodeAudioData(await b.arrayBuffer()),n=Math.min(a.length,sr*60),x=new Float32Array(n);for(let c=0;c<a.numberOfChannels;c++){const d=a.getChannelData(c);for(let i=0;i<n;i++)x[i]+=d[i]/a.numberOfChannels}return x}
+const paint=()=>new Promise(r=>setTimeout(r,30)),setA=(el,b)=>{if(el.src)URL.revokeObjectURL(el.src);el.src=URL.createObjectURL(b);el.hidden=false};
+const FEW='声を十分に聞き取れませんでした。静かな場所の、声だけの音声で試してください。';
+function wavOf(x,sr){const v=new DataView(new ArrayBuffer(44+x.length*2)),w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');v.setUint32(4,36+x.length*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,x.length*2,true);for(let i=0;i<x.length;i++)v.setInt16(44+i*2,Math.max(-1,Math.min(1,x[i]))*32767,true);return new Blob([v],{type:'audio/wav'})}
+async function match(){
+  if(!refV||!ownV)return;
+  const p=12*Math.log2(refV.f0/ownV.f0),s=formantShift(ownV,refV);
+  fit={pitch:lim(Math.round(p*2)/2,12),form:lim(Math.round(s.semi*4)/4,6)};
+  $('mP').textContent=sg(fit.pitch);$('mF').textContent=sg(fit.form);
+  $('mN').textContent=Math.abs(p)>12.25?'声の高さの差が大きく、調整できる範囲いっぱいまで動かしました。':s.score<.6?'響きの特徴がつかみにくい音声でした。聞き比べて、スライダーで直してください。':refV.sec<3||ownV.sec<2?'声の部分が短めです。長い音声にすると、より正確に合います。':'';
+  $('mR').hidden=false;await paint();
+  const d=makeDSP(44100),y=new Float32Array(ownRaw.length+4096),b=new Float32Array(256);Object.assign(d.P,{...fit,robot:false,gate:S.gate});
+  for(let i=0;i+256<=y.length;i+=256){b.fill(0);if(i<ownRaw.length)b.set(ownRaw.subarray(i,i+256));d.process(b,y.subarray(i,i+256))}
+  let pk=0;for(const v of y)pk=Math.max(pk,Math.abs(v));if(pk>.95)for(let i=0;i<y.length;i++)y[i]*=.95/pk;
+  setA($('oA'),wavOf(y,44100));$('mR').scrollIntoView({block:'nearest'})}
+async function setOwn(b){
+  $('oI').textContent='分析しています…';await paint();
+  try{const raw=await decode(b,44100),v=analyzeVoice(await decode(b,16000));if(!v)return $('oI').textContent=FEW;ownRaw=raw;ownV=v;$('oI').textContent='自分の声：平均 '+Math.round(v.f0)+' Hz'+(refV?'':'。次にお手本を選んでください。');await match()}
+  catch{$('oI').textContent='この音声は読み込めませんでした。'}}
+$('rF').onchange=async()=>{const f=$('rF').files[0];$('rF').value='';if(!f)return;$('rI').textContent='分析しています…';await paint();
+  try{const v=analyzeVoice(await decode(f,16000));if(!v)return $('rI').textContent=FEW;refV=v;refName=f.name.replace(/\.[^.]+$/,'').slice(0,16);$('rI').textContent='「'+f.name+'」：平均 '+Math.round(v.f0)+' Hz';setA($('rA'),f);await match()}
+  catch{$('rI').textContent='このファイルは読み込めませんでした。別の音声ファイルを選んでください。'}};
+$('oF').onchange=()=>{const f=$('oF').files[0];$('oF').value='';if(f)setOwn(f)};
+$('oR').onclick=async()=>{
+  if(ownRec){ownRec.stop();return}
+  if($('oR').disabled)return;$('oR').disabled=true;let st=null,own=false;
+  try{
+    if(!window.MediaRecorder||!navigator.mediaDevices?.getUserMedia)throw 0;
+    $('rA').pause();$('oA').pause();if(on&&on!='mic')stop();
+    if(on=='mic')st=stream;else{st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});own=true}
+    if(!$('mt').open){if(own)st.getTracks().forEach(t=>t.stop());return}
+    const ch=[],rec=ownRec=new MediaRecorder(st);let left=8;
+    const tick=()=>$('oI').textContent='録音中… あと'+left+'秒',iv=setInterval(()=>{if(--left<=0){if(rec.state=='recording')rec.stop()}else tick()},1000);
+    rec.ondataavailable=e=>ch.push(e.data);
+    rec.onstop=()=>{clearInterval(iv);ownRec=null;if(own)st.getTracks().forEach(t=>t.stop());$('oR').textContent='録り直す';if($('mt').open)setOwn(new Blob(ch,{type:rec.mimeType}));else $('oI').textContent='録音を中止しました。'};
+    rec.start();tick();$('oR').textContent='止める';
+  }catch{if(own)st?.getTracks().forEach(t=>t.stop());ownRec=null;$('oI').textContent='ここではマイクを使えません。許可した直後ならもう一度押すか、SafariかChromeで開いてください。録音済みの音声ファイルも使えます。'}
+  finally{$('oR').disabled=false}};
+const useFit=()=>{sel=null;Object.assign(S,fit,{robot:false,radio:false});apply();$('mt').close()};
+$('mU').onclick=()=>{useFit();note('お手本に合わせました。スライダーで微調整できます。')};
+$('mS').onclick=()=>{useFit();note('');form('new');$('nm').value=refName};
+$('mOpen').onclick=()=>$('mt').showModal();$('mX').onclick=()=>$('mt').close();
+$('mt').onclose=()=>{$('rA').pause();$('oA').pause();if(ownRec)ownRec.stop()};
 
 let ext='webm',dls=null;const framed=window!==window.top;
 window.claude?.use?.('downloads').then(d=>{dls=d;if(blob&&d)$('save').hidden=false}).catch(()=>{});
