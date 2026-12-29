@@ -92,23 +92,29 @@ function makeDSP(sr){
   const N=1<<16,M=N-1,inp=new Float32Array(N),out=new Float32Array(N);
   const DS=4,dn=new Float32Array(N),Tmax=Math.floor(sr/75),Tmin=Math.floor(sr/600),HOP=Math.round(sr*.005);
   const W=Math.floor(2*Tmax/DS),seg=new Float32Array(W+Math.ceil(Tmax/DS)+2),ac=new Float32Array(Math.ceil(Tmax/DS)+3);
+  const hist=new Float32Array(64);let hold=0;
   const P={pitch:0,form:0,robot:false,gate:true};
-  let now=0,mark=0,am=0,voiced=false,T=sr*.008,since=0,acc=0,env=0,g=0,lvl=0,first=true;
+  let now=0,mark=0,am=0,voiced=false,T=sr*.008,since=0,acc=0,env=0,g=0,lvl=0,first=true,pk=0,ag=1;
   const at=i=>inp[i&M];
   function cubic(x){const i=Math.floor(x),f=x-i,a=at(i-1),b=at(i),c=at(i+1),d=at(i+2);
     return b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)))}
   function detect(end){ // 正規化自己相関で周期を推定
     const L1=Math.ceil(Tmax/DS),L0=Math.floor(Tmin/DS),e=Math.floor(end/DS)-1,n=W+L1;let mean=0;
     for(let i=0;i<n;i++)mean+=seg[i]=dn[(e-n+1+i)&M];mean/=n;for(let i=0;i<n;i++)seg[i]-=mean;
+    const mq=Math.max(2,Math.round(sr/DS/2000)); // 響き（フォルマント）を弱め、声の高さの成分を残す
+    for(let z=0;z<2;z++){let s=0;for(let i=0;i<n;i++){const v=seg[i];s+=v-(i>=mq?hist[i%mq]:0);hist[i%mq]=v;seg[i]=s/mq}}
     let e0=0;for(let i=0;i<W;i++)e0+=seg[i+L1]**2;
-    if(e0/W<1e-6){voiced=false;return}
+    if(e0/W<1e-8){voiced=false;return}
     let best=0;
     for(let l=L0-1;l<=L1;l++){let c=0,e1=0;for(let i=0;i<W;i++){const a=seg[i+L1],b=seg[i+L1-l];c+=a*b;e1+=b*b}
       ac[l]=c/Math.sqrt(e0*e1+1e-12);if(l>=L0&&ac[l]>best)best=ac[l]}
     const th=voiced?.45:.6;let k=0;
-    if(best>th)for(let l=L0;l<L1;l++)if(ac[l]>best*.88&&ac[l]>=ac[l-1]&&ac[l]>=ac[l+1]){k=l;break}
+    let bs=-9;
+    if(best>th)for(let l=L0;l<L1;l++)if(ac[l]>best*.8&&ac[l]>=ac[l-1]&&ac[l]>=ac[l+1]){
+      const near=voiced?Math.max(0,1-Math.abs(Math.log2(l*DS/T))*4):0,s=ac[l]-.03*Math.log2(l/L0)+.12*near;if(s>bs){bs=s;k=l}}
     if(!k){voiced=false;return}
     const a=ac[k-1],b=ac[k],c=ac[k+1],q=a-2*b+c,t=(k+(q?.5*(a-c)/q:0))*DS;
+    if(voiced&&Math.abs(Math.log2(t/T))>.4&&++hold<4)return;hold=0;
     if(!voiced)first=true;voiced=true;T=Math.min(Tmax,Math.max(Tmin,t));
   }
   function follow(c){ // 分析位置を声の周期に合わせて進める
@@ -131,11 +137,12 @@ function makeDSP(sr){
       if(m>H+4)for(let o=Math.ceil(mark-L);o<mark+L;o++){const u=(o-mark)/L;out[o&M]+=gain*(.5+.5*Math.cos(Math.PI*u))*cubic(m+u*H)}
       mark+=S;
     }
-    const tg=!P.gate||env>.012?1:0,k=tg?.01:.0008;
-    for(let i=0;i<n;i++){const j=(now+i)&M;g+=(tg-g)*k;const v=out[j]*g;out[j]=0;y[i]=v;lvl=Math.max(Math.abs(v),lvl*.9997)}
+    pk=Math.max(env,pk*Math.pow(.93,n/sr));const open=env>Math.min(.012,Math.max(.0006,pk*.12)),ta=pk>.0015?Math.min(8,Math.max(1,.3/pk)):1;
+    const tg=!P.gate||open?1:0,k=tg?.01:.0008;
+    for(let i=0;i<n;i++){const j=(now+i)&M;g+=(tg-g)*k;ag+=(ta-ag)*(ta<ag?.002:.00008);const v=Math.max(-1,Math.min(1,out[j]*g*ag));out[j]=0;y[i]=v;lvl=Math.max(Math.abs(v),lvl*.9997)}
     now=end;
   }
-  return{P,process,info:()=>({lvl,hz:voiced&&env>.012?sr/T:0,delay:(1.5*Tmax+Tmax/Math.pow(2,P.form/12))/sr})};
+  return{P,process,info:()=>({lvl,hz:voiced&&env>Math.max(.0006,pk*.12)?sr/T:0,delay:(1.5*Tmax+Tmax/Math.pow(2,P.form/12))/sr})};
 }
 /* お手本合わせの分析：声の高さの中央値と、平均的な響き（LPC包絡、対数周波数軸）を取り出す。x は 16kHz */
 function analyzeVoice(x){
@@ -143,7 +150,7 @@ function analyzeVoice(x){
   let peak=0,n=0;const max=Math.min(x.length,sr*60);
   const rms=[];for(let s=0;s+N+Hi<max;s+=HOP){let e=0;for(let i=0;i<N;i++)e+=x[s+i]**2;e=Math.sqrt(e/N);rms.push(e)}
   const sorted=[...rms].sort((a,b)=>a-b);peak=sorted[Math.floor(sorted.length*.95)]||0;
-  if(peak<.002)return null;
+  if(peak<.0004)return null;
   // 10kHzへ間引き（簡易窓付き補間）
   const M=400,P=12,y=new Float64Array(M),R=new Float64Array(P+1),a=new Float64Array(P+1),b=new Float64Array(P+1);
   const lp=new Float32Array(max);{const h=[];let s=0;for(let i=-12;i<=12;i++){const c=2*4600/sr,v=(i?Math.sin(Math.PI*c*i)/(Math.PI*i):c)*(.5+.5*Math.cos(Math.PI*i/13));h.push(v);s+=v}for(let i=12;i<max-12;i++){let v=0;for(let k=0;k<25;k++)v+=h[k]*x[i+k-12];lp[i]=v/s}}
@@ -161,7 +168,7 @@ function analyzeVoice(x){
     const v=[];let m=0;for(let k=0;k<K;k++){const w=2*Math.PI*250*Math.pow(2,k*.75/12)/10000;let c=0,d=0;for(let j=0;j<=P;j++){c+=a[j]*Math.cos(w*j);d-=a[j]*Math.sin(w*j)}v[k]=-10*Math.log10(c*c+d*d+1e-9);m+=v[k]}
     for(let k=0;k<K;k++)env[k]+=v[k]-m/K;n++}
   if(n<15)return null;F.sort((p,q)=>p-q);
-  return{f0:F[F.length>>1],env:Array.from(env,v=>v/n),sec:n*HOP/sr};
+  return{f0:F[F.length>>1],env:Array.from(env,v=>v/n),sec:n*HOP/sr,noise:sorted[Math.floor(sorted.length*.1)]/peak};
 }
 /* b の響きが a より何半音高いか（-7.5〜+7.5） */
 function formantShift(A,B){
@@ -271,12 +278,11 @@ $('mic').onclick=run(async()=>{
   stop();say('マイクを準備しています…');
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw{name:'NoMic'};
-    const b=boot();b.catch(()=>{});
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
-    await b;src=ctx.createMediaStreamSource(stream);src.connect(fx.node);on='mic';ui();
+    if(ctx){const o=ctx;ctx=fx=null;o.close().catch(()=>{})}await boot();if($('sink').value)await ctx.setSinkId?.($('sink').value).catch(()=>{$('sink').value=''});src=ctx.createMediaStreamSource(stream);src.connect(fx.node);on='mic';ui();
     stream.getTracks()[0].onended=()=>{stop();say('マイクが切断されました。')};
     say('変換中です。話してみてください。');sinks();
-  }catch(e){stop();say(e.name=='NotFoundError'?'マイクが見つかりません。接続を確認してください。':e.name=='NotAllowedError'||e.name=='NoMic'?'ここではマイクを使えません。許可した直後なら、もう一度押してください。アプリ内で開いている場合は、SafariかChromeで開いてください。':'マイクを開始できませんでした。ほかのアプリが使っていないか確認してください。')}
+  }catch(e){stop();say(e.name=='NotFoundError'?'マイクが見つかりません。接続を確認してください。':e.name=='NotAllowedError'||e.name=='NoMic'?NOMIC+'リアルタイム変換は、SafariかChromeで開くと使えます。':'マイクを開始できませんでした。ほかのアプリが使っていないか確認してください。')}
 });
 function playBuf(buf,kind,loop){src=ctx.createBufferSource();src.buffer=buf;src.loop=loop;src.connect(fx.node);src.onended=()=>{stop();say('再生が終わりました。')};src.start();on=kind;ui()}
 function sample(){ // 合成した母音「あいうえお」
@@ -301,6 +307,7 @@ pad.onpointerup=pad.onpointercancel=()=>grab=null;
 $('set').onclick=()=>{$('dlg').showModal();sinks()};$('shut').onclick=()=>$('dlg').close();
 
 // ---- お手本合わせ。音声は端末の中だけで分析し、どこにも送らない ----
+const NOMIC='この画面ではマイクを使えません。Claudeのスマホアプリの中では使えない仕組みです。許可した直後なら、もう一度押してください。';
 let refV=null,ownV=null,ownRaw=null,fit=null,ownRec=null,refName='';
 const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
 async function decode(b,sr){const a=await new OC(1,1,sr).decodeAudioData(await b.arrayBuffer()),n=Math.min(a.length,sr*60),x=new Float32Array(n);for(let c=0;c<a.numberOfChannels;c++){const d=a.getChannelData(c);for(let i=0;i<n;i++)x[i]+=d[i]/a.numberOfChannels}return x}
@@ -312,7 +319,7 @@ async function match(){
   const p=12*Math.log2(refV.f0/ownV.f0),s=formantShift(ownV,refV);
   fit={pitch:lim(Math.round(p*2)/2,12),form:lim(Math.round(s.semi*4)/4,6)};
   $('mP').textContent=sg(fit.pitch);$('mF').textContent=sg(fit.form);
-  $('mN').textContent=Math.abs(p)>12.25?'声の高さの差が大きく、調整できる範囲いっぱいまで動かしました。':s.score<.6?'響きの特徴がつかみにくい音声でした。聞き比べて、スライダーで直してください。':refV.sec<3||ownV.sec<2?'声の部分が短めです。長い音声にすると、より正確に合います。':'';
+  $('mN').textContent=refV.noise>.2?'お手本にBGMか雑音が入っているようです。声だけの音声にすると、より正確に合います。':Math.abs(p)>12.25?'声の高さの差が大きく、調整できる範囲いっぱいまで動かしました。':s.score<.6?'響きの特徴がつかみにくい音声でした。聞き比べて、スライダーで直してください。':refV.sec<3||ownV.sec<2?'声の部分が短めです。長い音声にすると、より正確に合います。':'';
   $('mR').hidden=false;await paint();
   const d=makeDSP(44100),y=new Float32Array(ownRaw.length+4096),b=new Float32Array(256);Object.assign(d.P,{...fit,robot:false,gate:S.gate});
   for(let i=0;i+256<=y.length;i+=256){b.fill(0);if(i<ownRaw.length)b.set(ownRaw.subarray(i,i+256));d.process(b,y.subarray(i,i+256))}
@@ -339,11 +346,14 @@ $('oR').onclick=async()=>{
     rec.ondataavailable=e=>ch.push(e.data);
     rec.onstop=()=>{clearInterval(iv);ownRec=null;if(own)st.getTracks().forEach(t=>t.stop());$('oR').textContent='録り直す';if($('mt').open)setOwn(new Blob(ch,{type:rec.mimeType}));else $('oI').textContent='録音を中止しました。'};
     rec.start();tick();$('oR').textContent='止める';
-  }catch{if(own)st?.getTracks().forEach(t=>t.stop());ownRec=null;$('oI').textContent='ここではマイクを使えません。許可した直後ならもう一度押すか、SafariかChromeで開いてください。録音済みの音声ファイルも使えます。'}
+  }catch{if(own)st?.getTracks().forEach(t=>t.stop());ownRec=null;if(refV)try{sessionStorage.setItem('vcRef',JSON.stringify({refV,refName,at:Date.now()}))}catch{}
+    $('oI').textContent=NOMIC+'スマホの録音アプリで自分の声を録り、「音声ファイル」から選んでも合わせられます。'}
   finally{$('oR').disabled=false}};
 const useFit=()=>{sel=null;Object.assign(S,fit,{robot:false,radio:false});apply();$('mt').close()};
-$('mU').onclick=()=>{useFit();note('お手本に合わせました。スライダーで微調整できます。')};
+$('mU').onclick=()=>{useFit();note(on=='mic'?'お手本に合わせました。そのまま話してみてください。':'お手本に合わせました。「マイクで始める」を押して話すと、この声になります。')};
 $('mS').onclick=()=>{useFit();note('');form('new');$('nm').value=refName};
+// マイクを許可すると画面が読み込み直されるので、分析済みのお手本を引き継ぐ
+try{const k=JSON.parse(sessionStorage.getItem('vcRef')||'null');sessionStorage.removeItem('vcRef');if(k&&Date.now()-k.at<60000){refV=k.refV;refName=k.refName;$('rI').textContent='「'+refName+'」を引き継ぎました：平均 '+Math.round(refV.f0)+' Hz';$('oI').textContent='マイクを許可した場合は、もう一度「録音する」を押してください。';$('mt').showModal()}}catch{}
 $('mOpen').onclick=()=>$('mt').showModal();$('mX').onclick=()=>$('mt').close();
 $('mt').onclose=()=>{$('rA').pause();$('oA').pause();if(ownRec)ownRec.stop()};
 
