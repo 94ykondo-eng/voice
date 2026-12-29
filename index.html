@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>リアルタイム声変換</title>
+<meta name="claude:search" content="マイクの声をその場で変換して聞けるボイスチェンジャー。顔のつまみを動かして声の高さと太さを変え、プリセット、ロボット声、無線風、エコーを選び、録音もできる。黄色い画面に口の動く丸い顔。voice changer, pitch and formant shifter.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd426,#241a3d);--ink:light-dark(#21163f,#fff3c4);--pad:light-dark(#3d2a78,#35256b);--sheet:light-dark(#fff,#1a122e);--hot:#ff5b45;--line:light-dark(#21163f33,#fff3c433)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.55 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button,select,.file{min-height:44px;border:2px solid var(--ink);border-radius:22px;background:transparent;padding:6px 16px;font-weight:700;cursor:pointer}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4}
+.in{max-width:1000px;margin:auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{padding:18px 0 12px}h1{font:400 clamp(26px,7vw,40px)/1.05 "Dela Gothic One",sans-serif;margin:0 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#mic{background:var(--hot);border-color:var(--hot);color:#21163f;flex:1 1 200px;min-height:54px;border-radius:27px;font-size:18px}
+#msg{margin:10px 0 0;min-height:1.55em}
+.file{display:inline-flex;align-items:center}.file input{position:absolute;width:1px;height:1px;opacity:0}.file:focus-within{outline:3px solid var(--hot)}
+</style>
+<header class="in"><h1>リアルタイム声変換</h1>
+<div class="row"><button id="mic">マイクで始める</button><button id="demo">サンプル声</button><label class="file">音声ファイル<input id="file" type="file" accept="audio/*"></label></div>
+<p id="msg" role="status">イヤホンをつけてから始めてください。</p></header>
+<style>
+#pad{position:relative;height:min(52vh,400px);min-height:290px;background:var(--pad);color:#fff3c4;touch-action:none;cursor:grab;overflow:hidden;user-select:none;-webkit-user-select:none}
+#pad i{position:absolute;background:#fff3c426}#pad i:nth-of-type(1){left:0;right:0;top:50%;height:2px}#pad i:nth-of-type(2){top:0;bottom:0;left:50%;width:2px}
+#pad span{position:absolute;font-weight:700;font-size:14px;pointer-events:none}
+#face{position:absolute;width:130px;height:130px;margin:-65px 0 0 -65px;pointer-events:none}
+</style>
+<div id="pad" aria-hidden="true"><i></i><i></i><span style="top:10px;left:50%;translate:-50%">高い</span><span style="bottom:10px;left:50%;translate:-50%">低い</span><span style="left:14px;top:50%;translate:0 -50%">太い</span><span style="right:14px;top:50%;translate:0 -50%">細い</span>
+<svg id="face" viewBox="-65 -65 130 130"><circle r="60" fill="#ffd426"/><path d="M42-43A60 60 0 0 1-43 42 66 66 0 0 0 42-43" fill="#f2a900"/><ellipse cx="-20" cy="-14" rx="6" ry="9" fill="#21163f"/><ellipse cx="20" cy="-14" rx="6" ry="9" fill="#21163f"/><ellipse id="mouth" cy="20" rx="20" ry="3" fill="#ff5b45" stroke="#21163f" stroke-width="4"/></svg></div>
+<style>
+main{padding-top:16px!important;padding-bottom:40px!important}
+#pre{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin-bottom:18px}#pre button{padding:6px 4px}
+.s{display:grid;grid-template-columns:6.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;min-height:46px}.s output{text-align:right;font-weight:700}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
+section{border-top:2px solid var(--line);padding:14px 0}h2{font-size:17px;margin:0 0 8px}
+audio{width:100%;margin-top:10px}select{max-width:100%}
+.stat{display:flex;gap:28px;flex-wrap:wrap}.stat b{display:block;font:400 26px/1.2 "Dela Gothic One",sans-serif}small{font-size:14px}
+</style>
+<main class="in">
+<div id="pre"></div>
+<label class="s">声の高さ<input id="pitch" type="range" min="-12" max="12" step="0.5"><output id="pitchO"></output></label>
+<label class="s">声の細さ<input id="form" type="range" min="-6" max="6" step="0.25"><output id="formO"></output></label>
+<label class="s">エコー<input id="echo" type="range" min="0" max="60" step="1"><output id="echoO"></output></label>
+<label class="s">音量<input id="vol" type="range" min="0" max="150" step="1"><output id="volO"></output></label>
+<div class="row" style="padding:10px 0 18px"><button id="robot">ロボット</button><button id="radio">無線機</button><button id="gate">雑音カット</button><button id="mon">自分で聞く</button></div>
+<section><h2>録音</h2><div class="row"><button id="rec" disabled>録音する</button><button id="save" hidden>保存する</button></div><audio id="play" controls hidden></audio></section>
+<section id="outS" hidden><h2>音の出力先</h2><select id="sink" aria-label="音の出力先"><option value="">既定の出力</option></select><p style="margin:8px 0 0"><small>PCに仮想オーディオデバイスを入れてここで選ぶと、通話アプリ側でそのデバイスをマイクに指定できます。</small></p></section>
+<section class="stat"><div><small>元の声の高さ</small><b id="hz">–</b></div><div><small>遅延の目安</small><b id="lat">–</b></div></section>
+</main>
+<script>
+/* 音声処理の本体。AudioWorklet と予備の ScriptProcessor の両方で使うため、外の変数を参照しない */
+function makeDSP(sr){
+  const N=1<<16,M=N-1,inp=new Float32Array(N),out=new Float32Array(N);
+  const DS=4,dn=new Float32Array(N),Tmax=Math.floor(sr/75),Tmin=Math.floor(sr/600),HOP=Math.round(sr*.005);
+  const W=Math.floor(2*Tmax/DS),seg=new Float32Array(W+Math.ceil(Tmax/DS)+2),ac=new Float32Array(Math.ceil(Tmax/DS)+3);
+  const P={pitch:0,form:0,robot:false,gate:true};
+  let now=0,mark=0,am=0,voiced=false,T=sr*.008,since=0,acc=0,env=0,g=0,lvl=0,first=true;
+  const at=i=>inp[i&M];
+  function cubic(x){const i=Math.floor(x),f=x-i,a=at(i-1),b=at(i),c=at(i+1),d=at(i+2);
+    return b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)))}
+  function detect(end){ // 正規化自己相関で周期を推定
+    const L1=Math.ceil(Tmax/DS),L0=Math.floor(Tmin/DS),e=Math.floor(end/DS)-1,n=W+L1;let mean=0;
+    for(let i=0;i<n;i++)mean+=seg[i]=dn[(e-n+1+i)&M];mean/=n;for(let i=0;i<n;i++)seg[i]-=mean;
+    let e0=0;for(let i=0;i<W;i++)e0+=seg[i+L1]**2;
+    if(e0/W<1e-6){voiced=false;return}
+    let best=0;
+    for(let l=L0-1;l<=L1;l++){let c=0,e1=0;for(let i=0;i<W;i++){const a=seg[i+L1],b=seg[i+L1-l];c+=a*b;e1+=b*b}
+      ac[l]=c/Math.sqrt(e0*e1+1e-12);if(l>=L0&&ac[l]>best)best=ac[l]}
+    const th=voiced?.45:.6;let k=0;
+    if(best>th)for(let l=L0;l<L1;l++)if(ac[l]>best*.88&&ac[l]>=ac[l-1]&&ac[l]>=ac[l+1]){k=l;break}
+    if(!k){voiced=false;return}
+    const a=ac[k-1],b=ac[k],c=ac[k+1],q=a-2*b+c,t=(k+(q?.5*(a-c)/q:0))*DS;
+    if(!voiced)first=true;voiced=true;T=Math.min(Tmax,Math.max(Tmin,t));
+  }
+  function follow(c){ // 分析位置を声の周期に合わせて進める
+    if(first||Math.abs(c-am)>4*Tmax){let b=-1,p=c;const h=T/2|0;for(let i=-h;i<h;i++){const v=Math.abs(at(Math.floor(c)+i));if(v>b){b=v;p=Math.floor(c)+i}}am=p;first=false;return}
+    while(c-am>T/2){const base=Math.round(am+T),r=Math.max(2,Math.round(T*.1)),h=Math.round(T/2),a0=Math.round(am);let b=-1e9,bd=0;
+      for(let d=-r;d<=r;d++){let s=0,e=1e-9;for(let i=-h;i<h;i+=3){const y=at(base+d+i);s+=at(a0+i)*y;e+=y*y}s/=Math.sqrt(e);if(s>b){b=s;bd=d}}
+      am=base+bd}
+  }
+  function process(x,y){
+    const n=y.length;
+    for(let i=0;i<n;i++){const v=x?x[i]:0,p=now+i;inp[p&M]=v;acc+=v;if((p&3)===3){dn[(p>>2)&M]=acc/4;acc=0}env=Math.max(Math.abs(v),env*.9995)}
+    const end=now+n;since+=n;if(since>=HOP){since=0;detect(end)}
+    const p=Math.pow(2,P.pitch/12),f=Math.pow(2,P.form/12),Lm=Tmax/f,D=1.5*Tmax+Lm+4;
+    if(mark<now+1)mark=now+Lm;
+    while(mark<end+Lm){
+      const c=mark-D;let m,H,S,gain=1;
+      if(voiced){follow(c);m=am;H=T;S=T/p}else{m=c;H=sr*.008;S=H/f;first=true}
+      if(P.robot)S=sr/(110*p);
+      const L=H/f;if(voiced||P.robot)gain=Math.min(1.4,Math.sqrt(S/L));
+      if(m>H+4)for(let o=Math.ceil(mark-L);o<mark+L;o++){const u=(o-mark)/L;out[o&M]+=gain*(.5+.5*Math.cos(Math.PI*u))*cubic(m+u*H)}
+      mark+=S;
+    }
+    const tg=!P.gate||env>.012?1:0,k=tg?.01:.0008;
+    for(let i=0;i<n;i++){const j=(now+i)&M;g+=(tg-g)*k;const v=out[j]*g;out[j]=0;y[i]=v;lvl=Math.max(Math.abs(v),lvl*.9997)}
+    now=end;
+  }
+  return{P,process,info:()=>({lvl,hz:voiced&&env>.012?sr/T:0,delay:(1.5*Tmax+Tmax/Math.pow(2,P.form/12))/sr})};
+}
+{
+const $=i=>document.getElementById(i),DEF={pitch:7,form:3,echo:0,vol:100,robot:false,radio:false,gate:true,mon:true};
+const PRE=[['そのまま',0,0],['女性風',7,3],['男性風',-7,-3],['子ども',10,5],['巨人',-10,-6],['ヘリウム',3,6],['ロボット',0,-1,'robot'],['無線機',0,0,'radio']];
+let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem('vc')||'{}')}}catch{}
+let ctx,fx,post,stream,src,info={lvl:0,hz:0,delay:0},on='',recorder,blob,busy=false;
+const say=t=>$('msg').textContent=t,sg=v=>(v>0?'+':'')+v;
+
+async function boot(){
+  if(!ctx){
+    const C=window.AudioContext||window.webkitAudioContext;ctx=new C({latencyHint:'interactive'});
+    const core=makeDSP.toString(),code=core+`;registerProcessor('vc',class extends AudioWorkletProcessor{constructor(){super();this.d=makeDSP(sampleRate);this.n=0;this.port.onmessage=e=>Object.assign(this.d.P,e.data)}process(i,o){const y=o[0][0];this.d.process(i[0][0],y);for(let c=1;c<o[0].length;c++)o[0][c].set(y);if((this.n+=y.length)>1500){this.n=0;this.port.postMessage(this.d.info())}return true}})`;
+    const resumed=ctx.resume();
+    let node;
+    for(const u of [()=>URL.createObjectURL(new Blob([code],{type:'text/javascript'})),()=>'data:text/javascript;charset=utf-8,'+encodeURIComponent(code)]){
+      if(node||!ctx.audioWorklet)break;
+      try{await ctx.audioWorklet.addModule(u());node=new AudioWorkletNode(ctx,'vc',{channelCount:1,channelCountMode:'explicit',outputChannelCount:[1]});node.port.onmessage=e=>info=e.data;post=p=>node.port.postMessage(p)}catch{}
+    }
+    if(!node){const d=makeDSP(ctx.sampleRate);node=ctx.createScriptProcessor(1024,1,1);node.onaudioprocess=e=>{d.process(e.inputBuffer.getChannelData(0),e.outputBuffer.getChannelData(0));info=d.info();info.delay+=2048/ctx.sampleRate};post=p=>Object.assign(d.P,p)}
+    const hp=ctx.createBiquadFilter(),lp=ctx.createBiquadFilter(),sh=ctx.createWaveShaper(),dl=ctx.createDelay(1),fb=ctx.createGain(),wet=ctx.createGain(),vol=ctx.createGain(),lim=ctx.createDynamicsCompressor(),mon=ctx.createGain(),tap=ctx.createMediaStreamDestination();
+    hp.type='highpass';lp.type='lowpass';dl.delayTime.value=.24;lim.threshold.value=-6;lim.ratio.value=12;lim.attack.value=.003;
+    node.connect(hp).connect(sh).connect(lp).connect(vol);lp.connect(dl);dl.connect(fb).connect(dl);dl.connect(wet).connect(vol);vol.connect(lim);lim.connect(tap);lim.connect(mon).connect(ctx.destination);
+    fx={node,hp,lp,sh,fb,wet,vol,mon,tap};await resumed;
+  }
+  await ctx.resume();apply();
+}
+const curve=Float32Array.from({length:1025},(_,i)=>Math.tanh((i/512-1)*5)*.6);
+function apply(){
+  for(const k of['pitch','form','echo','vol'])$(k).value=S[k];
+  for(const k of['robot','radio','gate','mon'])$(k).setAttribute('aria-pressed',!!S[k]);
+  $('pitchO').value=sg(S.pitch);$('formO').value=sg(S.form);$('echoO').value=S.echo+'%';$('volO').value=S.vol+'%';
+  [...$('pre').children].forEach((b,i)=>{const p=PRE[i];b.setAttribute('aria-pressed',S.pitch==p[1]&&S.form==p[2]&&S.robot==(p[3]=='robot')&&S.radio==(p[3]=='radio'))});
+  const s=$('face').style;s.left=50+S.form/6*36+'%';s.top=50-S.pitch/12*32+'%';s.transform=`scale(${1.05-S.form*.05})`;
+  try{localStorage.setItem('vc',JSON.stringify(S))}catch{}
+  if(!fx)return;const t=ctx.currentTime,q=(p,v)=>p.setTargetAtTime(v,t,.02);
+  post({pitch:S.pitch,form:S.form,robot:S.robot,gate:S.gate});
+  q(fx.hp.frequency,S.radio?450:60);q(fx.lp.frequency,S.radio?2800:16000);fx.sh.curve=S.radio?curve:null;
+  q(fx.wet.gain,S.echo/100);q(fx.fb.gain,S.echo/110);q(fx.vol.gain,S.vol/100);q(fx.mon.gain,S.mon?1:0);
+}
+function stop(){
+  if(recorder?.state=='recording')recorder.stop();
+  if(src){src.onended=null;try{src.stop?.()}catch{}src.disconnect();src=null}
+  stream?.getTracks().forEach(t=>t.stop());stream=null;on='';ui();
+}
+function ui(){$('mic').textContent=on=='mic'?'マイクを止める':'マイクで始める';$('demo').textContent=on=='demo'?'サンプルを止める':'サンプル声';$('rec').disabled=!on;$('lat').textContent=on&&ctx?Math.round((info.delay+(ctx.baseLatency||0)+(ctx.outputLatency||0))*1000)+' ms':'–'}
+const run=f=>async()=>{if(busy)return;busy=true;try{await f()}finally{busy=false}};
+
+$('mic').onclick=run(async()=>{
+  if(on=='mic'){stop();return say('止めました。')}
+  stop();say('マイクを準備しています…');
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw{name:'NoMic'};
+    const b=boot();b.catch(()=>{});
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+    await b;src=ctx.createMediaStreamSource(stream);src.connect(fx.node);on='mic';ui();
+    stream.getTracks()[0].onended=()=>{stop();say('マイクが切断されました。')};
+    say('変換中です。話してみてください。');sinks();
+  }catch(e){stop();say(e.name=='NotFoundError'?'マイクが見つかりません。接続を確認してください。':e.name=='NotAllowedError'||e.name=='NoMic'?'ここではマイクを使えません。許可した直後なら、もう一度押してください。アプリ内で開いている場合は、SafariかChromeで開いてください。':'マイクを開始できませんでした。ほかのアプリが使っていないか確認してください。')}
+});
+function playBuf(buf,kind,loop){src=ctx.createBufferSource();src.buffer=buf;src.loop=loop;src.connect(fx.node);src.onended=()=>{stop();say('再生が終わりました。')};src.start();on=kind;ui()}
+function sample(){ // 合成した母音「あいうえお」
+  const sr=ctx.sampleRate,V=[[750,1200,2600],[300,2200,3000],[330,1250,2400],[480,1900,2600],[480,850,2500]],n=Math.floor(sr*3),b=ctx.createBuffer(1,n,sr),d=b.getChannelData(0),z=[0,0,0,0,0,0];let ph=0,mx=0;
+  for(let i=0;i<n;i++){const t=i/sr,k=Math.min(4,Math.floor(t/.55)),u=(t-k*.55)/.55,f0=135+18*Math.sin(t*2.6)-t*8;ph+=f0/sr;let e=0;if(ph>=1){ph-=1;e=1}
+    const am=t>2.75?0:Math.min(1,u*9,(1-u)*7);let o=0;
+    for(let j=0;j<3;j++){const F=V[k][j],r=Math.exp(-Math.PI*(70+j*40)/sr),y=e*am*(1-.3*j)+2*r*Math.cos(2*Math.PI*F/sr)*z[j*2]-r*r*z[j*2+1];z[j*2+1]=z[j*2];z[j*2]=y;o+=y*F/900}
+    d[i]=o;mx=Math.max(mx,Math.abs(o))}
+  for(let i=0;i<n;i++)d[i]*=.6/mx;return b}
+$('demo').onclick=run(async()=>{if(on=='demo'){stop();return say('止めました。')}stop();await boot();playBuf(sample(),'demo',true);say('合成した「あいうえお」を流しています。顔を動かしてみてください。')});
+$('file').onchange=run(async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;stop();say('読み込んでいます…');try{await boot();playBuf(await ctx.decodeAudioData(await f.arrayBuffer()),'file',false);say('「'+f.name+'」を変換して再生しています。')}catch{stop();say('このファイルは読み込めませんでした。別の音声ファイルを選んでください。')}});
+
+$('pre').innerHTML=PRE.map(p=>`<button>${p[0]}</button>`).join('');
+[...$('pre').children].forEach((b,i)=>b.onclick=()=>{const p=PRE[i];Object.assign(S,{pitch:p[1],form:p[2],robot:p[3]=='robot',radio:p[3]=='radio'});apply()});
+for(const k of['pitch','form','echo','vol'])$(k).oninput=e=>{S[k]=+e.target.value;apply()};
+for(const k of['robot','radio','gate','mon'])$(k).onclick=()=>{S[k]=!S[k];apply()};
+const drag=e=>{const r=$('pad').getBoundingClientRect(),c=(v,m)=>Math.max(-m,Math.min(m,v));S.form=c(Math.round(((e.clientX-r.left)/r.width-.5)/.36*24)/4,6);S.pitch=c(Math.round((.5-(e.clientY-r.top)/r.height)/.32*24)/2,12);apply()};
+$('pad').onpointerdown=e=>{$('pad').setPointerCapture(e.pointerId);drag(e)};$('pad').onpointermove=e=>{if($('pad').hasPointerCapture(e.pointerId))drag(e)};
+
+let ext='webm',dls=null;const framed=window!==window.top;
+window.claude?.use?.('downloads').then(d=>{dls=d;if(blob&&d)$('save').hidden=false}).catch(()=>{});
+$('rec').onclick=()=>{
+  if(recorder?.state=='recording')return recorder.stop();
+  if(!window.MediaRecorder)return say('このブラウザーは録音に対応していません。');
+  const ch=[];recorder=new MediaRecorder(fx.tap.stream);recorder.ondataavailable=e=>ch.push(e.data);
+  recorder.onstop=()=>{blob=new Blob(ch,{type:recorder.mimeType});ext=/mp4/.test(recorder.mimeType)?'m4a':/ogg/.test(recorder.mimeType)?'ogg':'webm';if($('play').src)URL.revokeObjectURL($('play').src);$('play').src=URL.createObjectURL(blob);$('play').hidden=false;$('save').hidden=framed&&!dls;$('rec').textContent='録音する';$('rec').setAttribute('aria-pressed',false)};
+  recorder.start();$('rec').textContent='録音を止める';$('rec').setAttribute('aria-pressed',true)};
+$('save').onclick=async()=>{const filename='voice.'+ext;if(dls){try{await dls.save({filename,data:blob})}catch{say('保存されませんでした。')}}else{const a=document.createElement('a');a.href=$('play').src;a.download=filename;a.click()}};
+
+async function sinks(){if(!ctx.setSinkId)return;try{const l=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind=='audiooutput'&&d.deviceId&&d.deviceId!='default');const cur=$('sink').value;$('sink').replaceChildren(new Option('既定の出力',''),...l.map(d=>new Option(d.label||'出力デバイス',d.deviceId)));$('sink').value=l.some(d=>d.deviceId==cur)?cur:'';$('outS').hidden=!l.length}catch{}}
+$('sink').onchange=async()=>{try{await ctx.setSinkId($('sink').value)}catch{$('sink').value='';say('この画面では出力先を変えられません。HTMLを自分のサイトに置くと使えます。')}};
+let m=0,c=0;(function draw(){m+=((on?info.lvl:0)-m)*.35;$('mouth').setAttribute('ry',(3+Math.min(1,m*1.6)*20).toFixed(1));if(c++%12==0){$('hz').textContent=on&&info.hz?Math.round(info.hz)+' Hz':'–';if(on)ui()}requestAnimationFrame(draw)})();
+apply();
+}
+</script></body></html>
